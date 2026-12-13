@@ -36,15 +36,18 @@ globalThis.AutoNextWorker = (function () {
     // persisted because an MV3 service worker may be suspended and restarted
     // while the next chapter is loading, losing in-memory listeners.
     const onTabUpdated = (tabId, info, tab) => {
-      if (!info || info.status !== 'complete') return;
       (async () => {
         const pending = await get(PENDING_KEY(tabId), null);
-        if (!pending || !pending.url) return;
+        if (!pending) return;
         if (now() - pending.ts > PENDING_TTL_MS) {
           remove(PENDING_KEY(tabId));
           return;
         }
-        if (!tab || !tab.url || S.normalizeUrl(tab.url) !== S.normalizeUrl(pending.url)) return;
+        // Ignore transient loading states, and never act while the tab still
+        // shows the old chrome-extension reader page. Do NOT compare against
+        // pending.url: the site may redirect or add a query string.
+        if (info && info.status && info.status !== 'complete') return;
+        if (!tab || !tab.url || !/^https?:\/\//i.test(tab.url)) return;
         await remove(PENDING_KEY(tabId));
         openReader(tab);
       })();

@@ -71,7 +71,7 @@ test('first EOF message stores one-shot flag, arms lazy and navigates once', asy
   assert.equal(h.store['auto-next-chain-42'].hops, 1);
 });
 
-test('reader view opens only on complete with the expected article URL', async () => {
+test('reader view opens once the tab shows an http article, not the old extension page', async () => {
   const h = harness();
   h.handle(request('https://x.test/2', 'https://x.test/1'), sender);
   await flush();
@@ -80,14 +80,12 @@ test('reader view opens only on complete with the expected article URL', async (
     await flush();
   };
 
-  await fire({ status: 'loading' }, 'https://x.test/2');
-  assert.equal(h.calls.opened.length, 0, 'must not inject while the old reader URL is still active');
+  await fire({ status: 'loading' }, 'chrome-extension://abc/data/reader/index.html');
+  assert.equal(h.calls.opened.length, 0, 'must not inject while the old reader page is still shown');
 
-  await fire({ status: 'complete' }, 'https://x.test/wrong');
-  assert.equal(h.calls.opened.length, 0, 'must not inject for a different URL');
-
-  await fire({ status: 'complete' }, 'https://x.test/2');
-  assert.deepEqual(h.calls.opened, ['https://x.test/2']);
+  await fire({ status: 'complete' }, 'https://x.test/2?redirected=1');
+  assert.deepEqual(h.calls.opened, ['https://x.test/2?redirected=1'],
+    'redirects/query differences must not block reopening');
   assert.equal(h.store['auto-next-pending-42'], undefined, 'pending is consumed');
 
   await fire({ status: 'complete' }, 'https://x.test/2');
