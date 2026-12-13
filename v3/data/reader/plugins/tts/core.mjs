@@ -175,9 +175,21 @@ function enable() {
                   return resolve(null);
                 }
                 else if (r === 'END_OF_FILE') {
-                  player.message('End of Document', 1000);
-                  player.dataset.mode = 'stop';
-                  nav.relocate(true);
+                  const nextChapter = article?.chapters?.next;
+                  if (player.dataset.mode === 'play' && nextChapter) {
+                    player.message('Next chapter...', 1500);
+                    player.dataset.mode = 'auto-next';
+                    nav.relocate(true);
+                    chrome.runtime.sendMessage({
+                      cmd: 'auto-next-chapter',
+                      url: nextChapter
+                    });
+                  }
+                  else {
+                    player.message('End of Document', 1000);
+                    player.dataset.mode = 'stop';
+                    nav.relocate(true);
+                  }
                   return resolve(null);
                 }
                 text = nav.string();
@@ -485,6 +497,19 @@ function enable() {
     action: span.onclick
   });
   shortcuts.render([span]);
+
+  // Resume the existing TTS player once after the next chapter is parsed.
+  // The flag is scoped to this tab and removed before starting playback.
+  const tabId = new URLSearchParams(location.search).get('id');
+  const autoKey = tabId ? 'auto-next-tts-' + tabId : '';
+  if (autoKey) {
+    chrome.storage.local.get(autoKey, saved => {
+      if (saved[autoKey]) {
+        chrome.storage.local.remove(autoKey);
+        span.onclick();
+      }
+    });
+  }
 }
 function disable() {
   try {
