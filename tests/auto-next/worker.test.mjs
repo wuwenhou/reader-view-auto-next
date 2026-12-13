@@ -1,0 +1,107 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const shared = readFileSync(new URL('../../v3/auto-next-shared.js', import.meta.url), 'utf8');
+const worker = readFileSync(new URL('../../v3/auto-next-worker.js', import.meta.url), 'utf8');
+
+const harness = ({ failNavigation = false } = {}) => {
+  const store = {};
+  const calls = { updates: [], lazy: [], removes: [], warns: [] };
+  const chrome = {
+    storage: {
+      local: {
+        get(keys, cb) {
+          const out = {};
+          if (typeof keys === 'string') out[keys] = store[keys];
+          else for (const k of Object.keys(keys)) out[k] = store[k] === undefined ? keys[k] : store[k];
+          cb(out);
+        },
+        set(obj, cb) { Object.assign(store, obj); if (cb) cb(); },
+        remove(keys, cb) {
+          for (const k of (Array.isArray(keys) ? keys : [keys])) { delete store[k]; calls.removes.push(k); }
+          if (cb) cb();
+        }
+      }
+    },
+    tabs: {
+      update(id, props, cb) {
+        calls.updates.push({ id, props });
+        if (failNavigation) { chrome.runtime.lastError = { message: 'navigation failed' }; cb(); }
+        else { chrome.runtime.lastError = null; cb(); }
+      }
+    },
+    runtime: { lastError: null }
+  };
+  const context = vm.createContext({
+    URL, chrome,
+    console: { warn: (...args) => calls.warns.push(args.map(String).join(' ')), info() {} }
+  });
+  vm.runInContext(shared, context);
+  vm.runInContext(worker, context);
+  const installed = context.AutoNextWorker.install({
+    chrome,
+    lazy: id => calls.lazy.push(id),
+    now: () => 1_700_000_000_000
+  });
+  return { store, calls, handle: installed.handle, inFlight: installed.inFlight };
+};
+
+const request = (url, currentUrl) => ({ cmd: 'auto-next-chapter', url, currentUrl });
+const sender = { tab: { id: 42 } };
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+test('first EOF message stores one-shot flag, arms lazy and navigates once', async () => {
+  const h = harness();
+  assert.equal(h.handle(request('https://x.test/chapter-2', 'https://x.test/chapter-1'), sender), true);
+  await flush();
+  assert.equal(h.calls.updates.length, 1);
+  assert.equal(h.calls.updates[0].props.url, 'https://x.test/chapter-2');
+  assert.deepEqual(h.calls.lazy, [42]);
+  assert.equal(h.store['auto-next-tts-42'].url, 'https://x.test/chapter-2');
+  assert.equal(h.store['auto-next-chain-42'].hops, 1);
+});
+
+test('duplicate message within the guard window is ignored', async () => {
+  const h = harness();
+  const r = request('https://x.test/chapter-2', 'https://x.test/chapter-1');
+  h.handle(r, sender);
+  h.handle(r, sender);
+  await flush();
+  assert.equal(h.calls.updates.length, 1);
+});
+
+test('unsupported and self URLs are rejected without navigation or flag', () => {
+  const h = harness();
+  h.handle(request('javascript:alert(1)', 'https://x.test/chapter-1'), sender);
+  h.handle(request('https://x.test/chapter-1', 'https://x.test/chapter-1'), sender);
+  assert.equal(h.calls.updates.length, 0);
+  assert.equal(h.store['auto-next-tts-42'], undefined);
+  assert.ok(h.calls.warns.length >= 1);
+});
+
+test('already visited chapter is refused (no infinite loop)', async () => {
+  const h = harness();
+  h.handle(request('https://x.test/2', 'https://x.test/1'), sender);
+  await flush();
+  h.inFlight.clear();
+  h.handle(request('https://x.test/1', 'https://x.test/2'), sender);
+  await flush();
+  assert.equal(h.calls.updates.length, 1);
+});
+
+test('navigation failure clears the flag so the next page never autoplays', async () => {
+  const h = harness({ failNavigation: true });
+  h.handle(request('https://x.test/2', 'https://x.test/1'), sender);
+  await flush();
+  assert.equal(h.store['auto-next-tts-42'], undefined);
+  assert.ok(h.calls.removes.includes('auto-next-tts-42'));
+  assert.equal(h.calls.updates.length, 1);
+});
+
+test('unrelated commands pass through untouched', () => {
+  const h = harness();
+  assert.equal(h.handle({ cmd: 'ping' }, sender), false);
+  assert.equal(h.calls.updates.length, 0);
+});

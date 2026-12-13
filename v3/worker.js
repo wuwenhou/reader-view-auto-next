@@ -24,6 +24,8 @@ if (typeof importScripts !== 'undefined') {
   self.importScripts('menus.js');
   self.importScripts('navigate.js');
   self.importScripts('storage.js');
+  self.importScripts('auto-next-shared.js');
+  self.importScripts('auto-next-worker.js');
 }
 
 const notify = async e => {
@@ -179,30 +181,16 @@ lazy.watch = (tabId, info, tab) => {
   }
 };
 
+// Auto Next is installed independently of the TTS plugin. The reader-page
+// plugin sends `auto-next-chapter` only after a natural end of document.
+const autoNext = globalThis.AutoNextWorker.install({ chrome, lazy });
+
 const onMessage = (request, sender, response) => {
+  if (autoNext.handle(request, sender)) {
+    return;
+  }
   if (request.cmd === 'switch-to-reader-view') {
     onClicked(sender.tab);
-  }
-  else if (request.cmd === 'auto-next-chapter' && sender.tab?.id !== undefined) {
-    // Auto Next is initiated only by natural TTS end-of-document.
-    // Store a per-tab one-shot flag so the next Reader View page resumes TTS.
-    try {
-      const next = new URL(request.url);
-      if (next.protocol !== 'https:' && next.protocol !== 'http:') {
-        throw new Error('Unsupported next-chapter URL');
-      }
-      const key = 'auto-next-tts-' + sender.tab.id;
-      chrome.storage.local.set({[key]: Date.now()}, () => {
-        lazy(sender.tab.id);
-        chrome.tabs.update(sender.tab.id, {url: next.href}).catch(e => {
-          chrome.storage.local.remove(key);
-          console.warn('Cannot open next chapter', e);
-        });
-      });
-    }
-    catch (e) {
-      console.warn('Auto Next Chapter rejected URL', e);
-    }
   }
   else if (request.cmd === 'open-reader' && request.article) {
     request.article.icon = sender.tab.favIconUrl;
