@@ -42,13 +42,27 @@ GREEN result: `tests 15 | pass 15 | fail 0 | cancelled 0 | skipped 0 | todo 0`.
 `v3/auto-next-worker.js`, `v3/data/reader/plugins/auto-next/core.mjs`.
 These are NOT runtime tests.
 
+## Browser runtime harness (real browser engine)
+Command: open `tests/auto-next/browser/harness.html` through a local HTTP
+server (see `tests/auto-next/browser/README.md`) in Brave.
+Result: `module import`, `natural EOF sends one message`, `message has
+cmd/url/currentUrl`, `manual Stop sends nothing`, `resume flag consumed`,
+`resume clicked speaker once`, `no flag means no autoplay` — **7/7 PASS**,
+ending with `DONE`.
+
+This exercises the real plugin module, real `MutationObserver` and real ES
+module loading in a browser. It is still not a full extension UAT.
+
 ## Preservation
 `git diff -- v3/data/reader/plugins/tts/core.mjs` is empty: the upstream TTS
 plugin is byte-identical. No manifest permissions were changed.
 
 ## Coverage / gaps
-- Runtime browser test (Load unpacked in Brave/Chrome, verify actual chapter
-  transition and voice restoration) has NOT been executed in this environment.
+- Full UAT (Load unpacked in Brave/Chrome, verify actual chapter transition and
+  voice restoration end to end) has NOT been executed in this environment.
+  The browse tool refuses to control `chrome-extension://` pages ("Browsers
+  don't let extensions control their own pages"), so the Reader View page could
+  not be inspected or driven here.
 - GitHub Actions on the newly created fork did not produce a run; the package
   was built locally with `Compress-Archive` and attached to a GitHub Release
   with its SHA256.

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Auto Next — browser runtime harness</title></head>
+<body>
+<h3>Auto Next plugin — real-browser runtime check</h3>
+<pre id="out">running...</pre>
+<div id="host"></div>
+<span id="speech-button"></span>
+<script src="/v3/auto-next-shared.js"></script>
+<script type="module">
+const out = document.getElementById('out');
+const results = [];
+const log = (name, ok, detail = '') => {
+  results.push(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' :: ' + detail : ''}`);
+  out.textContent = results.join('\n');
+};
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+try {
+  const mod = await import('/v3/data/reader/plugins/auto-next/core.mjs');
+  log('module import', true);
+
+  const store = {};
+  const messages = [];
+  window.chrome = {
+    storage: { local: {
+      get(key, cb) { cb({ [key]: store[key] }); },
+      remove(key, cb) { delete store[key]; if (cb) cb(); }
+    }},
+    runtime: { sendMessage(m) { messages.push(m); } }
+  };
+  window.article = { chapters: { next: 'https://x.test/chapter-2' } };
+  window.ready = () => Promise.resolve();
+  window.add = () => Promise.resolve();
+
+  const msg = document.createElement('span');
+  const real = document.createElement('tts-component');
+  real.dataset.mode = 'play';
+  Object.defineProperty(real, 'shadowRoot', {
+    value: { getElementById: id => id === 'msg' ? msg : null }
+  });
+  document.getElementById('host').appendChild(real);
+
+  history.replaceState(null, '', '?id=42&url=https%3A%2F%2Fx.test%2Fchapter-1');
+  await mod.enable();
+  await wait(50);
+
+  real.dataset.mode = 'stop';
+  msg.textContent = 'End of Document';
+  await wait(100);
+  log('natural EOF sends one message', messages.length === 1, JSON.stringify(messages));
+  log('message has cmd/url/currentUrl',
+    messages[0]?.cmd === 'auto-next-chapter' &&
+    messages[0]?.url === 'https://x.test/chapter-2' &&
+    messages[0]?.currentUrl === 'https://x.test/chapter-1',
+    JSON.stringify(messages[0] || {}));
+
+  const before = messages.length;
+  real.dataset.mode = 'play';
+  msg.textContent = '';
+  await wait(50);
+  real.dataset.mode = 'stop';
+  await wait(100);
+  log('manual Stop sends nothing', messages.length === before, `delta=${messages.length - before}`);
+
+  const button = document.getElementById('speech-button');
+  let clicks = 0;
+  button.onclick = () => { clicks++; };
+  store['auto-next-tts-42'] = {
+    kind: 'resume', ts: Date.now(), url: 'https://x.test/chapter-2', chainId: 'c', hops: 1
+  };
+  history.replaceState(null, '', '?id=42&url=https%3A%2F%2Fx.test%2Fchapter-2');
+  await mod.enable();
+  await wait(150);
+  log('resume flag consumed', store['auto-next-tts-42'] === undefined);
+  log('resume clicked speaker once', clicks === 1, `clicks=${clicks}`);
+
+  clicks = 0;
+  await mod.enable();
+  await wait(150);
+  log('no flag means no autoplay', clicks === 0, `clicks=${clicks}`);
+
+  results.push('DONE');
+  out.textContent = results.join('\n');
+}
+catch (e) {
+  out.textContent = 'ERROR ' + (e && e.stack || e);
+}
+</script>
+</body></html>
