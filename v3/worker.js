@@ -192,7 +192,7 @@ const onMessage = (request, sender, response) => {
         throw new Error('Unsupported next-chapter URL');
       }
       const key = 'auto-next-tts-' + sender.tab.id;
-      chrome.storage.local.set({[key]: true}, () => {
+      chrome.storage.local.set({[key]: Date.now()}, () => {
         lazy(sender.tab.id);
         chrome.tabs.update(sender.tab.id, {url: next.href}).catch(e => {
           chrome.storage.local.remove(key);
