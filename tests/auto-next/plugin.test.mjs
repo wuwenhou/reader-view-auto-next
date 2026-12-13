@@ -54,6 +54,15 @@ test('stale flag or URL mismatch is consumed but ignored', async () => {
   }), false, 'manually opened chapter must not autoplay');
 });
 
+test('plugin reads reader globals as free identifiers, not globalThis properties', () => {
+  const src = readFileSync(new URL('../../v3/data/reader/plugins/auto-next/core.mjs', import.meta.url), 'utf8');
+  assert.ok(!/globalThis\.(article|ready|add)\b/.test(src),
+    'article/ready/add are global lexical bindings in index.js, not globalThis properties');
+  assert.ok(/typeof article !== 'undefined'/.test(src));
+  assert.ok(/typeof ready === 'function'/.test(src));
+  assert.ok(/typeof add === 'function'/.test(src));
+});
+
 test('EOF watcher sends one message on natural end and ignores manual stop', () => {
   class MO { constructor(cb) { this.cb = cb; } observe() {} disconnect() {} }
   const make = ({ nextUrl, send }) => {

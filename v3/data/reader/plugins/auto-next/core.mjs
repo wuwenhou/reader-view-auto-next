@@ -118,9 +118,13 @@ const enable = async (deps = {}) => {
   const doc = deps.document || globalThis.document;
   const chromeApi = deps.chrome || globalThis.chrome;
   const locationObj = deps.location || globalThis.location;
-  const getArticle = deps.getArticle || (() => globalThis.article);
-  const readyFn = deps.ready || globalThis.ready;
-  const addScript = deps.add || globalThis.add;
+  // `article`, `ready` and `add` are top-level const/let in reader/index.js:
+  // they live in the global lexical environment, NOT on globalThis. Referencing
+  // them as free identifiers (with a typeof guard) is the only way to reach
+  // them from this ES module without eval (blocked by the extension CSP).
+  const getArticle = deps.getArticle || (() => (typeof article !== 'undefined' ? article : undefined));
+  const readyFn = deps.ready || (() => (typeof ready === 'function' ? ready : undefined));
+  const addScript = deps.add || (src => (typeof add === 'function' ? add(src) : Promise.reject(new Error('add() unavailable'))));
   const MutationObserverCtor = deps.MutationObserver || globalThis.MutationObserver;
   const nowFn = deps.now || (() => Date.now());
 
