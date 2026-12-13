@@ -36,7 +36,8 @@ GREEN result: `tests 15 | pass 15 | fail 0 | cancelled 0 | skipped 0 | todo 0`.
 | 11 | Flag consumed before playback; reload cannot replay | `plugin.test.mjs:resume flag consumed once` | integration | PASS |
 | 12 | No flag → no autoplay; manual open → no autoplay | `plugin.test.mjs:no flag`, `stale flag or URL mismatch` | integration | PASS |
 | 13 | EOF watcher sends exactly one message; manual Stop sends none | `plugin.test.mjs:EOF watcher` | integration | PASS |
-| 14 | Reader View opens only on `status=complete` with the expected article URL, once, and the watcher is removed afterwards | `worker.test.mjs:reader view opens only on complete…` | integration | PASS |
+| 14 | Reader View opens only on `status=complete` with the expected article URL, once, and the pending record is consumed | `worker.test.mjs:reader view opens only on complete…` | integration | PASS |
+| 15 | Pending navigation state survives a service-worker restart (persisted in `chrome.storage.local`) | `worker.test.mjs:pending state survives…` | integration | PASS |
 
 Runtime diagnosis (Brave, debug build, window title): the watcher attaches,
 `article/ready/add/AutoNextShared` are all available, `previousMode=play`,

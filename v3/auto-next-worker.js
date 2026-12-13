@@ -11,37 +11,15 @@ globalThis.AutoNextWorker = (function () {
   const install = ({ chrome, openReader, now = () => Date.now() }) => {
     const S = globalThis.AutoNextShared;
     const GUARD_MS = 10000;
+    const PENDING_TTL_MS = 120000;
     const FLAG_KEY = tabId => 'auto-next-tts-' + tabId;
     const CHAIN_KEY = tabId => 'auto-next-chain-' + tabId;
+    const PENDING_KEY = tabId => 'auto-next-pending-' + tabId;
     const inFlight = new Map();
-    const pending = new Map();
-
-    // The generic `lazy()` watcher reacts to the first onUpdated event, which
-    // can still carry the old chrome-extension reader URL. In that case
-    // onClicked() sends `close` instead of injecting the next article. Wait for
-    // `status === 'complete'` and for the expected article URL instead.
-    const armReaderOnLoad = (tabId, expectedUrl) => {
-      const previous = pending.get(tabId);
-      if (previous) chrome.tabs.onUpdated.removeListener(previous.listener);
-      const listener = (id, info, tab) => {
-        if (id !== tabId) return;
-        if (!info || info.status !== 'complete') return;
-        if (!tab || !tab.url || S.normalizeUrl(tab.url) !== S.normalizeUrl(expectedUrl)) return;
-        chrome.tabs.onUpdated.removeListener(listener);
-        pending.delete(tabId);
-        openReader(tab);
-      };
-      chrome.tabs.onUpdated.addListener(listener);
-      pending.set(tabId, { listener });
-    };
 
     const get = (key, def) => new Promise(resolve => {
-      try {
-        chrome.storage.local.get({ [key]: def }, ps => resolve(ps[key]));
-      }
-      catch (e) {
-        resolve(def);
-      }
+      try { chrome.storage.local.get({ [key]: def }, ps => resolve(ps[key])); }
+      catch (e) { resolve(def); }
     });
     const set = obj => new Promise(resolve => {
       try { chrome.storage.local.set(obj, () => resolve()); }
@@ -51,6 +29,26 @@ globalThis.AutoNextWorker = (function () {
       try { chrome.storage.local.remove(keys, () => resolve()); }
       catch (e) { resolve(); }
     });
+
+    // The generic lazy() watcher reacts to the first onUpdated event, which can
+    // still carry the old chrome-extension reader URL; onClicked() would then
+    // send `close` instead of injecting the new article. The pending record is
+    // persisted because an MV3 service worker may be suspended and restarted
+    // while the next chapter is loading, losing in-memory listeners.
+    const onTabUpdated = (tabId, info, tab) => {
+      if (!info || info.status !== 'complete') return;
+      (async () => {
+        const pending = await get(PENDING_KEY(tabId), null);
+        if (!pending || !pending.url) return;
+        if (now() - pending.ts > PENDING_TTL_MS) {
+          remove(PENDING_KEY(tabId));
+          return;
+        }
+        if (!tab || !tab.url || S.normalizeUrl(tab.url) !== S.normalizeUrl(pending.url)) return;
+        await remove(PENDING_KEY(tabId));
+        openReader(tab);
+      })();
+    };
 
     const handle = (request, sender) => {
       if (!request || request.cmd !== 'auto-next-chapter') return false;
@@ -78,20 +76,16 @@ globalThis.AutoNextWorker = (function () {
             inFlight.delete(tabId);
             return;
           }
-          await set({ [CHAIN_KEY(tabId)]: advanced.chain });
-          await set({ [FLAG_KEY(tabId)]: advanced.flag });
-
-          // Arm a dedicated watcher before navigating away. It opens Reader
-          // View only once the new article has actually finished loading.
-          armReaderOnLoad(tabId, url);
+          await set({
+            [CHAIN_KEY(tabId)]: advanced.chain,
+            [FLAG_KEY(tabId)]: advanced.flag,
+            [PENDING_KEY(tabId)]: { url, ts: t }
+          });
 
           chrome.tabs.update(tabId, { url }, () => {
             const error = chrome.runtime.lastError;
             if (error) {
-              const p = pending.get(tabId);
-              if (p) chrome.tabs.onUpdated.removeListener(p.listener);
-              pending.delete(tabId);
-              remove(FLAG_KEY(tabId), CHAIN_KEY(tabId));
+              remove(PENDING_KEY(tabId), FLAG_KEY(tabId), CHAIN_KEY(tabId));
               console.warn('Auto Next: cannot open next chapter', error.message || error);
             }
           });
@@ -104,7 +98,7 @@ globalThis.AutoNextWorker = (function () {
       return true;
     };
 
-    return { handle, inFlight, pending };
+    return { handle, onTabUpdated, inFlight };
   };
 
   return { install };

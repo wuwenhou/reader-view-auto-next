@@ -52,7 +52,7 @@ const harness = ({ failNavigation = false } = {}) => {
     openReader: tab => calls.opened.push(tab.url),
     now: () => 1_700_000_000_000
   });
-  return { store, calls, handle: installed.handle, inFlight: installed.inFlight };
+  return { store, calls, handle: installed.handle, onTabUpdated: installed.onTabUpdated, inFlight: installed.inFlight };
 };
 
 const request = (url, currentUrl) => ({ cmd: 'auto-next-chapter', url, currentUrl });
@@ -65,7 +65,8 @@ test('first EOF message stores one-shot flag, arms lazy and navigates once', asy
   await flush();
   assert.equal(h.calls.updates.length, 1);
   assert.equal(h.calls.updates[0].props.url, 'https://x.test/chapter-2');
-  assert.equal(h.calls.listeners.length, 1, 'a dedicated onUpdated watcher is armed');
+  assert.equal(h.store['auto-next-pending-42'].url, 'https://x.test/chapter-2',
+    'a persisted pending request is stored before navigation');
   assert.equal(h.store['auto-next-tts-42'].url, 'https://x.test/chapter-2');
   assert.equal(h.store['auto-next-chain-42'].hops, 1);
 });
@@ -74,20 +75,35 @@ test('reader view opens only on complete with the expected article URL', async (
   const h = harness();
   h.handle(request('https://x.test/2', 'https://x.test/1'), sender);
   await flush();
-  const fire = (id, info, url) => h.calls.listeners.slice().forEach(fn => fn(id, info, { url }));
+  const fire = async (info, url) => {
+    await h.onTabUpdated(42, info, { url });
+    await flush();
+  };
 
-  fire(42, { status: 'loading' }, 'https://x.test/2');
+  await fire({ status: 'loading' }, 'https://x.test/2');
   assert.equal(h.calls.opened.length, 0, 'must not inject while the old reader URL is still active');
 
-  fire(42, { status: 'complete' }, 'https://x.test/wrong');
+  await fire({ status: 'complete' }, 'https://x.test/wrong');
   assert.equal(h.calls.opened.length, 0, 'must not inject for a different URL');
 
-  fire(42, { status: 'complete' }, 'https://x.test/2');
+  await fire({ status: 'complete' }, 'https://x.test/2');
   assert.deepEqual(h.calls.opened, ['https://x.test/2']);
-  assert.equal(h.calls.listeners.length, 0, 'watcher is one-shot');
+  assert.equal(h.store['auto-next-pending-42'], undefined, 'pending is consumed');
 
-  fire(42, { status: 'complete' }, 'https://x.test/2');
-  assert.equal(h.calls.opened.length, 1);
+  await fire({ status: 'complete' }, 'https://x.test/2');
+  assert.equal(h.calls.opened.length, 1, 'one-shot');
+});
+
+test('pending state survives a service-worker restart', async () => {
+  const h = harness();
+  h.handle(request('https://x.test/2', 'https://x.test/1'), sender);
+  await flush();
+  const stored = JSON.parse(JSON.stringify(h.store['auto-next-pending-42']));
+  const restarted = harness();
+  restarted.store['auto-next-pending-42'] = stored;
+  await restarted.onTabUpdated(42, { status: 'complete' }, { url: 'https://x.test/2' });
+  await flush();
+  assert.deepEqual(restarted.calls.opened, ['https://x.test/2']);
 });
 
 test('duplicate message within the guard window is ignored', async () => {

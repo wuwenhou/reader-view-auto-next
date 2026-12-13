@@ -187,6 +187,9 @@ const autoNext = globalThis.AutoNextWorker.install({
   chrome,
   openReader: tab => onClicked(tab)
 });
+// Static listener: it is re-registered automatically if the MV3 service
+// worker is suspended while the next chapter is still loading.
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => autoNext.onTabUpdated(tabId, info, tab));
 
 const onMessage = (request, sender, response) => {
   if (autoNext.handle(request, sender)) {
