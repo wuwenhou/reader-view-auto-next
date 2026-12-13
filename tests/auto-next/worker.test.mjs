@@ -26,6 +26,7 @@ const harness = ({ failNavigation = false } = {}) => {
       }
     },
     tabs: {
+      get(id, cb) { cb({ id, url: calls.getUrl || 'https://x.test/2' }); },
       update(id, props, cb) {
         calls.updates.push({ id, props });
         if (failNavigation) { chrome.runtime.lastError = { message: 'navigation failed' }; cb(); }
@@ -52,7 +53,7 @@ const harness = ({ failNavigation = false } = {}) => {
     openReader: tab => calls.opened.push(tab.url),
     now: () => 1_700_000_000_000
   });
-  return { store, calls, handle: installed.handle, onTabUpdated: installed.onTabUpdated, inFlight: installed.inFlight };
+  return { store, calls, handle: installed.handle, onPageCompleted: installed.onPageCompleted, onTabUpdated: installed.onTabUpdated, inFlight: installed.inFlight };
 };
 
 const request = (url, currentUrl) => ({ cmd: 'auto-next-chapter', url, currentUrl });
@@ -89,6 +90,21 @@ test('reader view opens once the tab shows an http article, not the old extensio
   assert.equal(h.store['auto-next-pending-42'], undefined, 'pending is consumed');
 
   await fire({ status: 'complete' }, 'https://x.test/2');
+  assert.equal(h.calls.opened.length, 1, 'one-shot');
+});
+
+test('webNavigation completion reopens Reader View even with a redirected URL', async () => {
+  const h = harness();
+  h.handle(request('https://x.test/2', 'https://x.test/1'), sender);
+  await flush();
+  h.calls.getUrl = 'https://x.test/2?redirected=1';
+  await h.onPageCompleted({ tabId: 42, frameId: 0, url: 'https://x.test/2?redirected=1' });
+  await flush();
+  assert.deepEqual(h.calls.opened, ['https://x.test/2?redirected=1']);
+  assert.equal(h.store['auto-next-pending-42'], undefined);
+
+  await h.onPageCompleted({ tabId: 42, frameId: 0, url: 'https://x.test/2' });
+  await flush();
   assert.equal(h.calls.opened.length, 1, 'one-shot');
 });
 

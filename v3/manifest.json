@@ -10,6 +10,7 @@
     "scripting",
     "contextMenus",
     "notifications",
+    "webNavigation",
     "declarativeNetRequestWithHostAccess"
   ],
   "optional_permissions": [

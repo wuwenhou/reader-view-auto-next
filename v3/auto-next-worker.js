@@ -35,20 +35,38 @@ globalThis.AutoNextWorker = (function () {
     // send `close` instead of injecting the new article. The pending record is
     // persisted because an MV3 service worker may be suspended and restarted
     // while the next chapter is loading, losing in-memory listeners.
-    const onTabUpdated = (tabId, info, tab) => {
+    const consumePendingAndOpen = async tabId => {
+      const pending = await get(PENDING_KEY(tabId), null);
+      if (!pending) return false;
+      if (now() - pending.ts > PENDING_TTL_MS) {
+        remove(PENDING_KEY(tabId));
+        return false;
+      }
+      await remove(PENDING_KEY(tabId));
+      return true;
+    };
+
+    // Preferred: webNavigation fires once the new document is really loaded,
+    // even if the MV3 worker was suspended and restarted in between.
+    const onPageCompleted = details => {
+      if (!details || details.frameId !== 0) return;
+      const tabId = details.tabId;
+      if (tabId === undefined || tabId < 0) return;
+      if (!/^https?:\/\//i.test(details.url || '')) return;
       (async () => {
-        const pending = await get(PENDING_KEY(tabId), null);
-        if (!pending) return;
-        if (now() - pending.ts > PENDING_TTL_MS) {
-          remove(PENDING_KEY(tabId));
-          return;
-        }
-        // Ignore transient loading states, and never act while the tab still
-        // shows the old chrome-extension reader page. Do NOT compare against
-        // pending.url: the site may redirect or add a query string.
-        if (info && info.status && info.status !== 'complete') return;
-        if (!tab || !tab.url || !/^https?:\/\//i.test(tab.url)) return;
-        await remove(PENDING_KEY(tabId));
+        if (!(await consumePendingAndOpen(tabId))) return;
+        chrome.tabs.get(tabId, tab => {
+          if (tab && tab.url && /^https?:\/\//i.test(tab.url)) openReader(tab);
+        });
+      })();
+    };
+
+    // Fallback for browsers/edge cases where webNavigation is unavailable.
+    const onTabUpdated = (tabId, info, tab) => {
+      if (info && info.status !== 'complete') return;
+      if (!tab || !tab.url || !/^https?:\/\//i.test(tab.url)) return;
+      (async () => {
+        if (!(await consumePendingAndOpen(tabId))) return;
         openReader(tab);
       })();
     };
@@ -101,7 +119,7 @@ globalThis.AutoNextWorker = (function () {
       return true;
     };
 
-    return { handle, onTabUpdated, inFlight };
+    return { handle, onPageCompleted, onTabUpdated, inFlight };
   };
 
   return { install };

@@ -190,6 +190,9 @@ const autoNext = globalThis.AutoNextWorker.install({
 // Static listener: it is re-registered automatically if the MV3 service
 // worker is suspended while the next chapter is still loading.
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => autoNext.onTabUpdated(tabId, info, tab));
+if (chrome.webNavigation && chrome.webNavigation.onCompleted) {
+  chrome.webNavigation.onCompleted.addListener(details => autoNext.onPageCompleted(details));
+}
 
 const onMessage = (request, sender, response) => {
   if (autoNext.handle(request, sender)) {
