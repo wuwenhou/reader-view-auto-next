@@ -183,7 +183,10 @@ lazy.watch = (tabId, info, tab) => {
 
 // Auto Next is installed independently of the TTS plugin. The reader-page
 // plugin sends `auto-next-chapter` only after a natural end of document.
-const autoNext = globalThis.AutoNextWorker.install({ chrome, lazy });
+const autoNext = globalThis.AutoNextWorker.install({
+  chrome,
+  openReader: tab => onClicked(tab)
+});
 
 const onMessage = (request, sender, response) => {
   if (autoNext.handle(request, sender)) {

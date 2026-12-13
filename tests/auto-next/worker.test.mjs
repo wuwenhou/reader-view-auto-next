@@ -8,7 +8,7 @@ const worker = readFileSync(new URL('../../v3/auto-next-worker.js', import.meta.
 
 const harness = ({ failNavigation = false } = {}) => {
   const store = {};
-  const calls = { updates: [], lazy: [], removes: [], warns: [] };
+  const calls = { updates: [], opened: [], removes: [], warns: [], listeners: [] };
   const chrome = {
     storage: {
       local: {
@@ -30,6 +30,13 @@ const harness = ({ failNavigation = false } = {}) => {
         calls.updates.push({ id, props });
         if (failNavigation) { chrome.runtime.lastError = { message: 'navigation failed' }; cb(); }
         else { chrome.runtime.lastError = null; cb(); }
+      },
+      onUpdated: {
+        addListener: fn => calls.listeners.push(fn),
+        removeListener: fn => {
+          const i = calls.listeners.indexOf(fn);
+          if (i !== -1) calls.listeners.splice(i, 1);
+        }
       }
     },
     runtime: { lastError: null }
@@ -42,7 +49,7 @@ const harness = ({ failNavigation = false } = {}) => {
   vm.runInContext(worker, context);
   const installed = context.AutoNextWorker.install({
     chrome,
-    lazy: id => calls.lazy.push(id),
+    openReader: tab => calls.opened.push(tab.url),
     now: () => 1_700_000_000_000
   });
   return { store, calls, handle: installed.handle, inFlight: installed.inFlight };
@@ -58,9 +65,29 @@ test('first EOF message stores one-shot flag, arms lazy and navigates once', asy
   await flush();
   assert.equal(h.calls.updates.length, 1);
   assert.equal(h.calls.updates[0].props.url, 'https://x.test/chapter-2');
-  assert.deepEqual(h.calls.lazy, [42]);
+  assert.equal(h.calls.listeners.length, 1, 'a dedicated onUpdated watcher is armed');
   assert.equal(h.store['auto-next-tts-42'].url, 'https://x.test/chapter-2');
   assert.equal(h.store['auto-next-chain-42'].hops, 1);
+});
+
+test('reader view opens only on complete with the expected article URL', async () => {
+  const h = harness();
+  h.handle(request('https://x.test/2', 'https://x.test/1'), sender);
+  await flush();
+  const fire = (id, info, url) => h.calls.listeners.slice().forEach(fn => fn(id, info, { url }));
+
+  fire(42, { status: 'loading' }, 'https://x.test/2');
+  assert.equal(h.calls.opened.length, 0, 'must not inject while the old reader URL is still active');
+
+  fire(42, { status: 'complete' }, 'https://x.test/wrong');
+  assert.equal(h.calls.opened.length, 0, 'must not inject for a different URL');
+
+  fire(42, { status: 'complete' }, 'https://x.test/2');
+  assert.deepEqual(h.calls.opened, ['https://x.test/2']);
+  assert.equal(h.calls.listeners.length, 0, 'watcher is one-shot');
+
+  fire(42, { status: 'complete' }, 'https://x.test/2');
+  assert.equal(h.calls.opened.length, 1);
 });
 
 test('duplicate message within the guard window is ignored', async () => {
