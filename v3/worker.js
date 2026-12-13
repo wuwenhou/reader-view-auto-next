@@ -24,6 +24,8 @@ if (typeof importScripts !== 'undefined') {
   self.importScripts('menus.js');
   self.importScripts('navigate.js');
   self.importScripts('storage.js');
+  self.importScripts('auto-next-shared.js');
+  self.importScripts('auto-next-worker.js');
 }
 
 const notify = async e => {
@@ -179,7 +181,14 @@ lazy.watch = (tabId, info, tab) => {
   }
 };
 
+// Auto Next is installed independently of the TTS plugin. The reader-page
+// plugin sends `auto-next-chapter` only after a natural end of document.
+const autoNext = globalThis.AutoNextWorker.install({ chrome, lazy });
+
 const onMessage = (request, sender, response) => {
+  if (autoNext.handle(request, sender)) {
+    return;
+  }
   if (request.cmd === 'switch-to-reader-view') {
     onClicked(sender.tab);
   }

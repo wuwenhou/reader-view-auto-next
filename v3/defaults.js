@@ -168,6 +168,7 @@ html[data-page-url*="example.com"] {
   './plugins/notify/core.mjs': true,
   './plugins/health/core.mjs': true,
   './plugins/tts/core.mjs': true,
+  './plugins/auto-next/core.mjs': true,
   './plugins/chapters/core.mjs': true,
   './plugins/multiple-articles/core.mjs': true,
   './plugins/qr-code/core.mjs': true

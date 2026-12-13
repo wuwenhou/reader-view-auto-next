@@ -1,0 +1,46 @@
+name: Build Auto Next extension package
+
+on:
+  push:
+    branches:
+      - feature/auto-next-chapter-tts
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Syntax check
+        run: |
+          node --check v3/worker.js
+          node --check v3/auto-next-shared.js
+          node --check v3/auto-next-worker.js
+          node --check v3/data/reader/plugins/auto-next/core.mjs
+
+      - name: Unit and integration tests
+        run: node --test tests/auto-next/*.test.mjs
+
+      - name: Package extension
+        run: |
+          cd v3
+          zip -r ../reader-view-auto-next-v0.9.1.zip .
+          cd ..
+          sha256sum reader-view-auto-next-v0.9.1.zip > reader-view-auto-next-v0.9.1.zip.sha256
+          cat reader-view-auto-next-v0.9.1.zip.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reader-view-auto-next-v0.9.1
+          path: |
+            reader-view-auto-next-v0.9.1.zip
+            reader-view-auto-next-v0.9.1.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
