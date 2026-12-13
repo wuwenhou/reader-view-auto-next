@@ -504,9 +504,13 @@ function enable() {
   const autoKey = tabId ? 'auto-next-tts-' + tabId : '';
   if (autoKey) {
     chrome.storage.local.get(autoKey, saved => {
-      if (saved[autoKey]) {
+      const requestedAt = Number(saved[autoKey]);
+      if (requestedAt) {
         chrome.storage.local.remove(autoKey);
-        span.onclick();
+        // Expire an unconsumed flag if the next page was blocked or failed to parse.
+        if (Date.now() - requestedAt < 120000) {
+          span.onclick();
+        }
       }
     });
   }
