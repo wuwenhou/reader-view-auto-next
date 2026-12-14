@@ -8,10 +8,19 @@
 globalThis.AutoNextWorker = (function () {
   'use strict';
 
-  const install = ({ chrome, openReader, now = () => Date.now() }) => {
+  const install = ({
+    chrome,
+    openReader,
+    now = () => Date.now(),
+    schedule = (fn, ms) => setTimeout(fn, ms)
+  }) => {
     const S = globalThis.AutoNextShared;
     const GUARD_MS = 10000;
     const PENDING_TTL_MS = 120000;
+    // Some sites inject the chapter markup after the document load event.
+    // Opening Reader View immediately makes Readability parse navigation menus
+    // instead of the chapter body, so wait before injecting.
+    const OPEN_DELAY_MS = 3000;
     const FLAG_KEY = tabId => 'auto-next-tts-' + tabId;
     const CHAIN_KEY = tabId => 'auto-next-chain-' + tabId;
     const PENDING_KEY = tabId => 'auto-next-pending-' + tabId;
@@ -55,9 +64,11 @@ globalThis.AutoNextWorker = (function () {
       if (!/^https?:\/\//i.test(details.url || '')) return;
       (async () => {
         if (!(await consumePendingAndOpen(tabId))) return;
-        chrome.tabs.get(tabId, tab => {
-          if (tab && tab.url && /^https?:\/\//i.test(tab.url)) openReader(tab);
-        });
+        schedule(() => {
+          chrome.tabs.get(tabId, tab => {
+            if (tab && tab.url && /^https?:\/\//i.test(tab.url)) openReader(tab);
+          });
+        }, OPEN_DELAY_MS);
       })();
     };
 
@@ -67,7 +78,7 @@ globalThis.AutoNextWorker = (function () {
       if (!tab || !tab.url || !/^https?:\/\//i.test(tab.url)) return;
       (async () => {
         if (!(await consumePendingAndOpen(tabId))) return;
-        openReader(tab);
+        schedule(() => openReader(tab), OPEN_DELAY_MS);
       })();
     };
 

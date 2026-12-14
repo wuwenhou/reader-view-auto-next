@@ -38,6 +38,7 @@ GREEN result: `tests 15 | pass 15 | fail 0 | cancelled 0 | skipped 0 | todo 0`.
 | 13 | EOF watcher sends exactly one message; manual Stop sends none | `plugin.test.mjs:EOF watcher` | integration | PASS |
 | 14 | Reader View opens only on `status=complete` with the expected article URL, once, and the pending record is consumed | `worker.test.mjs:reader view opens only on complete…` | integration | PASS |
 | 15 | Pending navigation state survives a service-worker restart (persisted in `chrome.storage.local`) | `worker.test.mjs:pending state survives…` | integration | PASS |
+| 16 | Reader View injection is delayed 3s after page load so Readability sees the chapter body, not the site menu | `worker.test.mjs:Reader View injection is delayed 3s…` | integration | PASS |
 
 Runtime diagnosis (Brave, debug build, window title): the watcher attaches,
 `article/ready/add/AutoNextShared` are all available, `previousMode=play`,

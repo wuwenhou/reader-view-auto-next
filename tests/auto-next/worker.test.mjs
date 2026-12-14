@@ -8,7 +8,7 @@ const worker = readFileSync(new URL('../../v3/auto-next-worker.js', import.meta.
 
 const harness = ({ failNavigation = false } = {}) => {
   const store = {};
-  const calls = { updates: [], opened: [], removes: [], warns: [], listeners: [] };
+  const calls = { updates: [], opened: [], removes: [], warns: [], listeners: [], schedules: [] };
   const chrome = {
     storage: {
       local: {
@@ -51,7 +51,8 @@ const harness = ({ failNavigation = false } = {}) => {
   const installed = context.AutoNextWorker.install({
     chrome,
     openReader: tab => calls.opened.push(tab.url),
-    now: () => 1_700_000_000_000
+    now: () => 1_700_000_000_000,
+    schedule: (fn, ms) => { calls.schedules.push(ms); fn(); }
   });
   return { store, calls, handle: installed.handle, onPageCompleted: installed.onPageCompleted, onTabUpdated: installed.onTabUpdated, inFlight: installed.inFlight };
 };
@@ -106,6 +107,16 @@ test('webNavigation completion reopens Reader View even with a redirected URL', 
   await h.onPageCompleted({ tabId: 42, frameId: 0, url: 'https://x.test/2' });
   await flush();
   assert.equal(h.calls.opened.length, 1, 'one-shot');
+});
+
+test('Reader View injection is delayed 3s so the chapter body is loaded', async () => {
+  const h = harness();
+  h.handle(request('https://x.test/2', 'https://x.test/1'), sender);
+  await flush();
+  await h.onPageCompleted({ tabId: 42, frameId: 0, url: 'https://x.test/2' });
+  await flush();
+  assert.ok(h.calls.schedules.includes(3000), `delays used: ${h.calls.schedules}`);
+  assert.equal(h.calls.opened.length, 1);
 });
 
 test('pending state survives a service-worker restart', async () => {
