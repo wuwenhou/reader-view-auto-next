@@ -8,6 +8,13 @@ const context = vm.createContext({ URL, console });
 vm.runInContext(source, context);
 const S = context.AutoNextShared;
 
+test('manifest grants host access required for automatic injection', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../../v3/manifest.json', import.meta.url), 'utf8'));
+  assert.ok(manifest.host_permissions && manifest.host_permissions.includes('<all_urls>'),
+    'without host permissions chrome.tabs.get() omits tab.url and the reader view cannot reopen');
+  assert.ok(manifest.permissions.includes('webNavigation'));
+});
+
 test('normalizeUrl accepts only http(s) and strips the fragment', () => {
   assert.equal(S.normalizeUrl('https://truyenfull.live/a-ti-1#top'), 'https://truyenfull.live/a-ti-1');
   assert.equal(S.normalizeUrl('http://example.com/chapter-2'), 'http://example.com/chapter-2');

@@ -16,6 +16,9 @@
   "optional_permissions": [
     "favicon"
   ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
   "optional_host_permissions": [
     "<all_urls>"
   ],
